@@ -18,7 +18,7 @@
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{height:100%;overflow:hidden;background:var(--bg);font-family:"Courier New",ui-monospace,monospace;color:var(--ink);touch-action:manipulation}
-  #game{display:block;width:100vw;height:100vh}
+  #game{display:block;width:100vw;height:100vh;touch-action:none}
   .overlay{
     position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
     background:radial-gradient(ellipse at center,rgba(7,11,20,.55),rgba(7,11,20,.94));
@@ -101,7 +101,7 @@
     backdrop-filter:blur(3px);
     border-top:1px solid rgba(124,252,154,.35);
     padding:10px 6px calc(10px + env(safe-area-inset-bottom,0px));
-    user-select:none;-webkit-user-select:none;
+    user-select:none;-webkit-user-select:none;touch-action:none;
   }
   .kb-row{display:flex;justify-content:center;gap:6px;margin-bottom:8px}
   .kb-row:last-child{margin-bottom:0}
@@ -183,6 +183,24 @@
     display:none;margin:0 0 18px;font-size:.85rem;color:var(--lock);
     border:1px dashed var(--lock);border-radius:6px;padding:10px 14px;
   }
+  #rank-list{list-style:none;text-align:left;max-height:46vh;overflow-y:auto}
+  #rank-list li{
+    display:flex;align-items:center;gap:12px;padding:9px 10px;
+    border-bottom:1px solid var(--line);font-size:.95rem;
+  }
+  #rank-list li:first-child .pos{color:var(--lock);font-size:1.1rem}
+  #rank-list .pos{color:var(--dim);width:2.6em;letter-spacing:.05em}
+  #rank-list .nick{flex:1;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #rank-list .pts{color:var(--laser);font-weight:700}
+  #rank-list .empty{justify-content:center;color:var(--dim);border:none}
+  #save-score{margin:0 0 20px;display:flex;flex-direction:column;gap:10px;align-items:center}
+  #save-score input{
+    width:100%;max-width:280px;background:#0B101E;border:1px solid var(--line);border-radius:6px;
+    color:var(--ink);font-family:inherit;font-size:16px;padding:11px 14px;text-align:center;
+  }
+  #save-score input:focus-visible{outline:2px solid var(--laser);border-color:var(--laser)}
+  #save-score button:disabled{opacity:.45;cursor:default}
+  #save-msg{font-size:.8rem;color:var(--laser);min-height:1.2em}
   @media (prefers-reduced-motion: reduce){ #wave-banner{transition:none} .key{transition:none} }
   @media (max-width:420px){
     .card{padding:26px 20px}
@@ -217,6 +235,7 @@
       <button id="btn-start">Novo jogo</button>
       <button id="btn-settings" class="secondary">Configurações</button>
       <button id="btn-custom" class="secondary">Usar meu próprio texto</button>
+      <button id="btn-ranking" class="secondary">🏆 Melhores pontuações</button>
     </div>
     <span id="custom-badge">✓ jogando com seu texto</span>
     <div class="instructions">
@@ -270,6 +289,18 @@
   </div>
 </div>
 
+<!-- ===== RANKING ===== -->
+<div class="overlay hidden" id="ranking">
+  <div class="card">
+    <h2>🏆 Melhores Pontuações</h2>
+    <div id="rank-scope" class="tagline" style="margin-bottom:14px"></div>
+    <ol id="rank-list"></ol>
+    <div class="btn-row" style="margin-top:22px">
+      <button id="btn-rank-back" class="secondary">Voltar</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== GAME OVER ===== -->
 <div class="overlay hidden" id="gameover">
   <div class="card">
@@ -281,6 +312,11 @@
       <div class="stat"><div class="num" id="f-wpm">0</div><div class="lbl">PPM</div></div>
     </div>
     <div id="unlock-msg"></div>
+    <div id="save-score">
+      <input id="nick" maxlength="12" placeholder="seu nick (3-12 letras)" autocomplete="off" spellcheck="false">
+      <button id="btn-save-score">Salvar no ranking</button>
+      <div id="save-msg"></div>
+    </div>
     <div class="btn-row">
       <button id="btn-restart">Jogar de novo</button>
       <button id="btn-menu" class="secondary">Menu</button>
@@ -372,6 +408,20 @@ function drawWord(tier){
   }
   return decks[tier].pop();
 }
+
+// ================= BLOQUEIO DE ZOOM (pinça / toque duplo) =================
+document.addEventListener("gesturestart",  e=>e.preventDefault(), {passive:false});
+document.addEventListener("gesturechange", e=>e.preventDefault(), {passive:false});
+document.addEventListener("dblclick", e=>e.preventDefault(), {passive:false});
+let __lastTouchEnd = 0;
+document.addEventListener("touchend", e=>{
+  const now = Date.now();
+  if (now - __lastTouchEnd < 350 && e.target.closest("#kb, #game")) e.preventDefault();
+  __lastTouchEnd = now;
+}, {passive:false});
+document.addEventListener("touchmove", e=>{
+  if (e.touches.length > 1) e.preventDefault();   // pinça com dois dedos
+}, {passive:false});
 
 // ================= DETECÇÃO DE TOQUE =================
 const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
@@ -935,6 +985,7 @@ function update(dt){
 }
 
 function draw(){
+  computePlayBottom(); // barras do navegador aparecem/somem no mobile; recalcular sempre
   if (nebula) ctx.drawImage(nebula, 0, 0);
   else { ctx.fillStyle = "#05070F"; ctx.fillRect(0,0,W,H); }
 
@@ -1046,11 +1097,22 @@ function draw(){
 
 // ================= FLUXO DE TELAS =================
 function show(id){
-  ["menu","settings","custom","gameover","paused"].forEach(x=>$(x).classList.add("hidden"));
+  ["menu","settings","custom","gameover","paused","ranking"].forEach(x=>$(x).classList.add("hidden"));
   if (id) $(id).classList.remove("hidden");
 }
 
+async function enterFullscreen(){
+  if (!isTouch || document.fullscreenElement) return;
+  const el = document.documentElement;
+  try {
+    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: "hide" });
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  } catch(e){ /* navegador não permitiu (ex.: iPhone) — segue sem tela cheia */ }
+}
+document.addEventListener("fullscreenchange", ()=>{ resize(); });
+
 function startGame(){
+  enterFullscreen();
   resumeAC();
   startMusic();
   ships=[]; lasers=[]; particles=[]; target=null;
@@ -1110,6 +1172,11 @@ function gameOver(){
   $("f-wave").textContent = wave;
   $("f-acc").textContent = acc+"%";
   $("f-wpm").textContent = wpm;
+  scoreSaved = false;
+  $("btn-save-score").disabled = false;
+  $("save-msg").textContent = "";
+  $("nick").value = store.getItem("tdl_nick") || "";
+  $("save-score").style.display = score > 0 ? "flex" : "none";
   show("gameover");
   $("hud").classList.add("hidden");
 }
@@ -1208,6 +1275,108 @@ function buildHangar(){
   });
   $("hangar-info").textContent = unlockedCount + "/15 · recorde " + bestScore;
 }
+
+// ================= RANKING (local + global via Firebase) =================
+// Para ativar o ranking GLOBAL: crie um projeto no Firebase com Firestore,
+// e preencha as duas constantes abaixo. Enquanto vazias, o ranking é local (por aparelho).
+const FIREBASE = { projectId: "", apiKey: "" };
+const hasFirebase = () => FIREBASE.projectId !== "" && FIREBASE.apiKey !== "";
+let scoreSaved = false;
+
+function loadLocalBoard(){
+  try { return JSON.parse(store.getItem("tdl_board")) || []; } catch(e){ return []; }
+}
+function addLocalScore(n, s){
+  const b = loadLocalBoard();
+  b.push({n, s});
+  b.sort((a, c) => c.s - a.s);
+  store.setItem("tdl_board", JSON.stringify(b.slice(0, 50)));
+  return b.findIndex(e => e.n === n && e.s === s) + 1;
+}
+async function sendGlobalScore(n, s){
+  const url = "https://firestore.googleapis.com/v1/projects/" + FIREBASE.projectId +
+              "/databases/(default)/documents/scores?key=" + FIREBASE.apiKey;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: {
+      n: { stringValue: n },
+      s: { integerValue: String(s) },
+      t: { integerValue: String(Date.now()) }
+    }})
+  });
+  if (!res.ok) throw new Error("firestore " + res.status);
+}
+async function fetchGlobalTop(){
+  const url = "https://firestore.googleapis.com/v1/projects/" + FIREBASE.projectId +
+              "/databases/(default)/documents:runQuery?key=" + FIREBASE.apiKey;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ structuredQuery: {
+      from: [{ collectionId: "scores" }],
+      orderBy: [{ field: { fieldPath: "s" }, direction: "DESCENDING" }],
+      limit: 10
+    }})
+  });
+  if (!res.ok) throw new Error("firestore " + res.status);
+  const data = await res.json();
+  return data.filter(d => d.document).map(d => ({
+    n: d.document.fields.n.stringValue,
+    s: parseInt(d.document.fields.s.integerValue, 10)
+  }));
+}
+async function renderRanking(){
+  const list = $("rank-list");
+  list.innerHTML = "<li class='empty'>carregando...</li>";
+  let rows = null, scope = "🌎 ranking global";
+  if (hasFirebase()){
+    try { rows = await fetchGlobalTop(); } catch(e){ rows = null; }
+  }
+  if (!rows){ rows = loadLocalBoard().slice(0, 10); scope = "📱 ranking deste aparelho"; }
+  $("rank-scope").textContent = scope;
+  if (!rows.length){
+    list.innerHTML = "<li class='empty'>ninguém pontuou ainda — seja o primeiro!</li>";
+    return;
+  }
+  list.innerHTML = "";
+  const medals = ["🥇","🥈","🥉"];
+  rows.forEach((r, i) => {
+    const li = document.createElement("li");
+    const safe = r.n.replace(/[<>&"']/g, "");
+    li.innerHTML = '<span class="pos">' + (medals[i] || (i+1)+"º") + '</span>' +
+                   '<span class="nick">' + safe + '</span>' +
+                   '<span class="pts">' + r.s + '</span>';
+    list.appendChild(li);
+  });
+}
+
+$("btn-ranking").addEventListener("click", ()=>{ resumeAC(); sfxClick(); show("ranking"); renderRanking(); });
+$("btn-rank-back").addEventListener("click", ()=>{ sfxClick(); show("menu"); });
+
+$("btn-save-score").addEventListener("click", async ()=>{
+  if (scoreSaved) return;
+  const raw = $("nick").value.trim();
+  const nick = raw.normalize("NFC").replace(/[^\p{L}\p{N}_\- ]/gu, "").slice(0, 12).trim();
+  const msg = $("save-msg");
+  if (nick.length < 3){ msg.textContent = "o nick precisa ter de 3 a 12 caracteres"; return; }
+  scoreSaved = true;
+  $("btn-save-score").disabled = true;
+  store.setItem("tdl_nick", nick);
+  const pos = addLocalScore(nick, score);
+  if (hasFirebase()){
+    msg.textContent = "enviando...";
+    try {
+      await sendGlobalScore(nick, score);
+      msg.textContent = "🏆 salvo no ranking global!";
+    } catch(e){
+      msg.textContent = "salvo neste aparelho (" + pos + "º) — ranking global indisponível";
+    }
+  } else {
+    msg.textContent = "salvo! sua posição neste aparelho: " + pos + "º";
+  }
+  sfxClick();
+});
 
 // ================= CONFIGURAÇÕES =================
 function bindSlider(id, pctId, key, gainNodeGetter){
