@@ -183,6 +183,12 @@
     display:none;margin:0 0 18px;font-size:.85rem;color:var(--lock);
     border:1px dashed var(--lock);border-radius:6px;padding:10px 14px;
   }
+  #font-preview{
+    margin-top:12px;text-align:center;color:var(--ink);
+    background:rgba(7,11,20,.75);border:1px solid var(--line);border-radius:6px;
+    padding:8px 4px;font-family:"Courier New",monospace;line-height:1.1;
+    transition:font-size .1s;
+  }
   #rank-list{list-style:none;text-align:left;max-height:46vh;overflow-y:auto}
   #rank-list li{
     display:flex;align-items:center;gap:12px;padding:9px 10px;
@@ -254,6 +260,11 @@
     <div class="setting">
       <label>Sua nave <span class="pct" id="hangar-info"></span></label>
       <div id="hangar"></div>
+    </div>
+    <div class="setting">
+      <label>Tamanho da letra <span class="pct" id="font-pct">100%</span></label>
+      <input type="range" id="font-size" min="70" max="180" step="5" value="100">
+      <div id="font-preview">exemplo</div>
     </div>
     <div class="setting">
       <label>Volume da música <span class="pct" id="music-pct">60%</span></label>
@@ -428,7 +439,7 @@ const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in win
 
 // ================= ÁUDIO (100% sintetizado) =================
 let AC = null, sfxGain = null, musicGain = null, musicOn = false;
-const settings = { music:.6, sfx:.8 };
+const settings = { music:.6, sfx:.8, font:1 };
 
 function initAudio(){
   if (AC) return;
@@ -1066,12 +1077,12 @@ function draw(){
 
     const done = s.word.slice(0, s.typed);
     const rest = s.word.slice(s.typed);
-    const fpx = Math.round((s.big?20:16) * mobileScale);
+    const fpx = Math.round((s.big?20:16) * mobileScale * settings.font);
     ctx.font = (s.big?"bold ":"") + fpx + "px 'Courier New', monospace";
     const wDone = ctx.measureText(done).width;
     const wRest = ctx.measureText(rest).width;
     const startX = s.x - (wDone+wRest)/2;
-    const ty = s.y + ((s.eh || 24)/2 + 16) * mobileScale;
+    const ty = s.y + ((s.eh || 24)/2) * mobileScale + fpx;
     ctx.fillStyle = "rgba(7,11,20,.75)";
     ctx.fillRect(startX-6, ty-fpx, wDone+wRest+12, fpx+7);
     ctx.textAlign = "left";
@@ -1393,6 +1404,21 @@ function bindSlider(id, pctId, key, gainNodeGetter){
   el.addEventListener("change", ()=>{ resumeAC(); if(key==="sfx") sfxClick(); });
   apply();
 }
+(function bindFontSlider(){
+  const el = $("font-size");
+  const saved = parseInt(store.getItem("tdl_font"), 10);
+  if (saved >= 70 && saved <= 180) el.value = saved;
+  const apply = ()=>{
+    settings.font = el.value/100;
+    $("font-pct").textContent = el.value + "%";
+    el.style.setProperty("--fill", ((el.value-70)/1.1) + "%");
+    $("font-preview").style.fontSize = Math.round(16 * settings.font) + "px";
+  };
+  el.addEventListener("input", apply);
+  el.addEventListener("change", ()=>{ store.setItem("tdl_font", el.value); resumeAC(); sfxClick(); });
+  apply();
+})();
+
 bindSlider("music-vol","music-pct","music",()=>musicGain);
 bindSlider("sfx-vol","sfx-pct","sfx",()=>sfxGain);
 
